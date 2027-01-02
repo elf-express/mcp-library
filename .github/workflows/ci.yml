@@ -150,8 +150,8 @@ jobs:
         with:
           node-version: 24
 
-      - name: Test gen-book-configs / registrar.sh
-        run: node --test "mcpjungle/registry/*.test.mjs"
+      - name: Test gen-book-configs / registrar.sh / mcp-auth
+        run: node --test "mcpjungle/registry/*.test.mjs" "mcpjungle/auth/*.test.mjs"
 
   build-test:
     name: Build & Test (${{ matrix.name }})

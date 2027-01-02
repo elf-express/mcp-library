@@ -9,13 +9,15 @@ mcp-library/
 ├─ .github/               workflows/(ci.yml、docker-publish.yml)、dependabot.yml、PULL_REQUEST_TEMPLATE.md
 ├─ .vscode/ · .gitattributes · .gitignore
 ├─ README.md · CLAUDE.md · AGENTS.md
-├─ compose.yaml            主檔:postgres + gateway + docs-mcp + registrar(現場 build)
+├─ compose.yaml            主檔:postgres + gateway + docs-mcp + mcp-auth + registrar(現場 build)
 ├─ compose.pull.yaml       docs-mcp、registrar 改拉 ghcr 映像
 ├─ compose.attach.yaml     只起 docs-mcp + registrar,接現有 gateway
 ├─ .env.example · nginx.example.conf
 └─ mcpjungle/
     ├─ README.md           gateway 部署、註冊、Dockhand 說明
     ├─ .dockerignore       docs-mcp / registrar 的 build context 是 mcpjungle/,排除 books/*/source
+    ├─ gateway/            MCPJungle(源自上游 c2a2c8d,自 2026-10 起獨立維護)
+    ├─ auth/               mcp-auth:YouTrack 權杖分角色存取(nginx auth_request 後端 + 對照表 + 部署/檢查腳本)
     ├─ gateway/            MCPJungle(源自上游 c2a2c8d,自 2026-10 起獨立維護)
     ├─ books/
     │   ├─ README.md       語料命名、corpus.json 欄位與內容規則
@@ -58,7 +60,7 @@ docker compose -f compose.pull.yaml up -d              # docs-mcp、registrar �
 docker compose -f compose.attach.yaml up -d --build    # 只起 docs-mcp + registrar,接現有 gateway
 ```
 
-* 起來的服務:`mcpjungle`(gateway,:18800)+ `docs-mcp-server` + 一次性 `registrar`;網路自動建 `<stack>_mcpjungl`(像 `immich_default` 那樣)。
+* 起來的服務:`mcpjungle`(gateway,:18800)+ `docs-mcp-server` + `mcp-auth`(分角色存取檢查,:18810)+ 一次性 `registrar`;網路自動建 `<stack>_mcpjungl`(像 `immich_default` 那樣)。
 * registrar 自動把 9 個 server 註冊上(`sqlsugar-zh-tw` / `fc-zh-tw` / `nginx-en` / `opnsense-en` / `opnsense-zh-tw` / `stalwart-en` / `filesystem` / `fetch` / `time`)——**已沙盒實測約 15 秒**;再建立工具群組 `claude-tools`(全部書本 + fetch + time,端點 `/v0/groups/claude-tools/mcp`,見 [mcpjungle/README.md](mcpjungle/README.md) 的「工具群組」)。
 * DB 是內建的 `postgres` 服務(volume `pgdata`,不對外開 port);gateway 等它 healthy 才啟動。要改接既有外部 DB 才在 `.env` 設 `MCPJUNGLE_DATABASE_URL`。
 * 用戶端連 `http://<host>:18800/mcp`(全部)或 `http://<host>:18800/mcp/<corpus>`。

@@ -8,8 +8,9 @@
 mcpjungle/
   registry/                      registrar:Dockerfile、registrar.sh、gen-book-configs.mjs、gen-group-configs.mjs(+ 測試)
     *.json                       非書本 server 的註冊設定(filesystem / fetch / time),預設一起註冊
-    optional/*.json              選用設定(docs = 整包一個),只在 REGISTER_LIST 點名時註冊
-    groups/*.json                工具群組設定(claude-tools),註冊完 server 後自動建立
+    optional/*.json              選用設定(docs = 整包一個;context7),只在 REGISTER_LIST 點名時註冊
+    groups/*.json                工具群組設定(claude-tools、docs、ui、db、ops),註冊完 server 後自動建立
+  auth/                          mcp-auth 檢查服務:外層 nginx 用 YouTrack 權杖做分角色存取(見 auth/README.md)
   docs-mcp-server/               多語料 docs MCP server 原始碼
   books/                         書本原稿(source/)與語料(corpus/<id>/)
   gateway/                       MCPJungle 原始碼(自行維護)
@@ -146,6 +147,7 @@ docker compose push docs-mcp-server registrar
 
 | 連線 | 怎麼帶 |
 |---|---|
+| 公網用戶端 → nginx 邊緣 | `Authorization: Bearer <自己的 YouTrack 永久權杖>`;nginx `auth_request` 交給 mcp-auth 按 [`auth/access-map.json`](auth/README.md) 分角色放行(群組入口照對照表、總入口/管理 API/管理頁僅管理員) |
 | gateway → docs server | 設 `DOCS_MCP_AUTH_TOKEN`:docs server 的 `MCP_AUTH_TOKEN` 與 registrar 產生的書本註冊設定 `bearer_token` 同時帶上(dev 不設) |
 | 用戶端 → gateway | dev 開放;enterprise 用 `mcpjungle create mcp-client X --allow "sqlsugar-zh-tw"` 限定每 client 能用哪些 server(需採策略 A) |
 

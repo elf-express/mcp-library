@@ -1,0 +1,10 @@
+{
+  "adminLogins": [],
+  "groupAccess": {
+    "docs": ["AI-Docs-Upkeep", "AI-Dispatchers", "AI-Planners", "AI-Auditors", "AI-Testers", "AI-Reviewers"],
+    "ui": ["AI-Designers", "AI-Frontend-Implementers"],
+    "db": ["AI-Backend-Implementers", "AI-Database-Gatekeepers"],
+    "ops": ["AI-Ops"],
+    "claude-tools": []
+  }
+}
