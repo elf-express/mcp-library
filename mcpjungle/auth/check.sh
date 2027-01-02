@@ -6,13 +6,14 @@
 #   無權杖     → 預期 401
 #   無效權杖   → 預期 401
 #   對的身分   → 預期 2xx(群組入口=該群組成員;管理路徑/claude-tools=管理員)
-#   錯的身分   → 預期 403(別的群組的成員)
+#   錯的身分   → 預期 403(對照表上「不該進這個入口」的有效身分,見 CHECK_WRONG_PAIRS / NOGROUP_TOKEN)
 # 另打一次 /health(不驗權杖,預期 200)。
 # 印出每案 PASS/FAIL/SKIP 與統計;exit code:0=沒有 FAIL,1=有 FAIL(SKIP 不影響)。
 #
 # 用法(閘道網址與權杖一律用參數/環境變數帶入,不寫進指令檔):
 #   GATEWAY_URL=https://mcp.example.com \
 #   ADMIN_TOKEN=<管理員權杖> DOCS_TOKEN=<docs角色權杖> UI_TOKEN=… DB_TOKEN=… OPS_TOKEN=… \
+#   NOGROUP_TOKEN=<不在任何對照群組的有效權杖> \
 #   ./check.sh
 #   也可以 ./check.sh https://mcp.example.com   (第一個參數=閘道網址)
 #
@@ -20,6 +21,11 @@
 #   GATEWAY_URL   閘道網址(或第一個參數)
 #   ADMIN_TOKEN   管理員的 YouTrack 權杖(總入口/管理 API/管理頁;claude-tools 也走它)
 #   DOCS_TOKEN / UI_TOKEN / DB_TOKEN / OPS_TOKEN   各角色權杖;缺哪個就 SKIP 那些案例
+#   NOGROUP_TOKEN 有效、但持有者不在任何對照群組的權杖 → 每個群組入口都要 403
+#                 (定案對照表 docs 允許全部 AI-* 成員,「錯的群組」對 docs 只能用這種身分測)
+#   CHECK_WRONG_PAIRS  「target:role」配對清單:該角色權杖打 target 入口要 403。
+#                 預設 "ui:db ui:ops db:ui db:ops ops:ui ops:db"(定案表下 ui/db/ops 互不重疊;
+#                 docs 不設配對,因為所有角色都合法屬 docs)。對照表改了就同步改這裡。
 #   CHECK_GROUPS        要測的群組入口,預設 "docs ui db ops claude-tools"
 #   CHECK_INSECURE=1   自簽/私有憑證時加 curl --insecure(本地測試用)
 #   CHECK_DELAY   每案間隔秒,預設 0.15(避免撞 nginx rate limit 10r/s;可調 0)
@@ -28,6 +34,8 @@ set -u
 
 GATEWAY_URL="${1:-${GATEWAY_URL:-}}"
 CHECK_GROUPS="${CHECK_GROUPS:-docs ui db ops claude-tools}"
+CHECK_WRONG_PAIRS="${CHECK_WRONG_PAIRS:-ui:db ui:ops db:ui db:ops ops:ui ops:db}"
+NOGROUP_TOKEN="${NOGROUP_TOKEN:-}"
 CHECK_DELAY="${CHECK_DELAY:-0.15}"
 INVALID_TOKEN="yt-invalid-token-check"
 MCP_INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcp-auth-check","version":"0.0.0"}}}'
@@ -123,7 +131,7 @@ else
   skip "未提供任何角色權杖:管理路徑的「錯的身分」全部 SKIP"
 fi
 
-# 群組入口:成員過(2xx)、別的群組成員擋(403)
+# 群組入口:成員過(2xx);「錯的身分」= CHECK_WRONG_PAIRS 指定的 target:role 配對 + NOGROUP_TOKEN
 for g in $CHECK_GROUPS; do
   path="/v0/groups/$g/mcp"
   if [ "$g" = "claude-tools" ]; then
@@ -140,12 +148,24 @@ for g in $CHECK_GROUPS; do
       skip "未提供 $(printf '%s' "$g" | tr '[:lower:]-' '[:upper:]_')_TOKEN:$path 的「對的身分」SKIP"
     fi
   fi
-  wt="$(other_group_token "$g")"
-  if [ -n "$wt" ]; then
-    run "別的群組→403 $path" POST "$path" "$wt" 403
-  else
-    skip "沒有其他角色權杖:$path 的「錯的身分」SKIP"
+  wrong_done=0
+  for pair in $CHECK_WRONG_PAIRS; do
+    target="${pair%%:*}"; role="${pair##*:}"
+    [ "$target" = "$g" ] || continue
+    wt="$(group_token "$role")"
+    if [ -n "$wt" ]; then
+      run "錯的群組($role)→403 $path" POST "$path" "$wt" 403
+      wrong_done=1
+    else
+      skip "未提供 $(printf '%s' "$role" | tr '[:lower:]-' '[:upper:]_')_TOKEN:$path 的「錯的身分」SKIP"
+      wrong_done=1
+    fi
+  done
+  if [ -n "$NOGROUP_TOKEN" ]; then
+    run "無對照群組→403 $path" POST "$path" "$NOGROUP_TOKEN" 403
+    wrong_done=1
   fi
+  [ "$wrong_done" = 1 ] || skip "未提供 CHECK_WRONG_PAIRS/NOGROUP_TOKEN 可用案例:$path 的「錯的身分」SKIP"
 done
 
 # /health:不驗權杖(監控用,維持既有行為)

@@ -4,5 +4,6 @@
   { "token": "tok-ui", "login": "stub-ui", "groups": ["AI-Designers", "所有用户"] },
   { "token": "tok-db", "login": "stub-db", "groups": ["AI-Backend-Implementers", "所有用户"] },
   { "token": "tok-ops", "login": "stub-ops", "groups": ["AI-Ops", "所有用户"] },
+  { "token": "tok-guest", "login": "stub-guest", "groups": ["所有用户"] },
   { "token": "tok-fail", "login": "stub-fail", "groups": ["所有用户"] }
 ]

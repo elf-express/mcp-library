@@ -81,6 +81,7 @@ echo "== 跑 check.sh 全矩陣 =="
 CHECK_EXIT=0
 CHECK_DELAY=0.15 CHECK_INSECURE=1 GATEWAY_URL="$GW" \
 ADMIN_TOKEN=tok-admin DOCS_TOKEN=tok-docs UI_TOKEN=tok-ui DB_TOKEN=tok-db OPS_TOKEN=tok-ops \
+NOGROUP_TOKEN=tok-guest \
   bash "$SCRIPT_DIR/check.sh" || CHECK_EXIT=$?
 
 echo
