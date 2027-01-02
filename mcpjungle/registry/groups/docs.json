@@ -1,0 +1,5 @@
+{
+  "name": "docs",
+  "description": "文件查詢：八個文件庫加 fetch、time。統籌、規格草擬、規格審計、試車、PR 審查用。",
+  "included_servers": ["@books", "deepwiki", "microsoft-learn", "context7", "fetch", "time"]
+}
