@@ -37,17 +37,23 @@ const cache = new TokenCache({
   maxEntries: Number(env.AUTH_CACHE_MAX ?? 1000),
 });
 
+// log 一律過這個:剝離控制字元(含 CRLF),防 log injection;權杖本身從不進 log。
+const cleanForLog = (value) => String(value).replace(/[\u0000-\u001f\u007f]/g, " ");
+
 function log(status, { login = "-", uri = "-", cacheState = "-", reason = "-" } = {}) {
-  const path = typeof uri === "string" ? uri.split(/[?#]/, 1)[0] : "-";
-  console.log(`${new Date().toISOString()} ${status} login=${login} uri=${path} cache=${cacheState}${reason === "-" ? "" : ` reason=${reason}`}`);
+  const path = typeof uri === "string" ? cleanForLog(uri.split(/[?#]/, 1)[0]) : "-";
+  const who = login === "-" ? "-" : cleanForLog(login);
+  const why = reason === "-" ? "-" : cleanForLog(reason);
+  console.log(`${new Date().toISOString()} ${status} login=${who} uri=${path} cache=${cacheState}${why === "-" ? "" : ` reason=${why}`}`);
 }
 
 function respond(res, status, { login = null, error = null } = {}) {
-  const body = { status, ...(login ? { login } : {}), ...(error ? { error } : {}) };
+  const safeLogin = login ? cleanForLog(login) : null;
+  const body = { status, ...(safeLogin ? { login: safeLogin } : {}), ...(error ? { error } : {}) };
   res.writeHead(status, {
     "Content-Type": "application/json",
     ...(status === 401 ? { "WWW-Authenticate": "Bearer" } : {}), // nginx 會把 401 的這個頭透傳給用戶端
-    ...(login ? { "X-Auth-Login": login } : {}),
+    ...(safeLogin ? { "X-Auth-Login": safeLogin } : {}),
   });
   res.end(JSON.stringify(body));
 }

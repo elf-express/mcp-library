@@ -16,8 +16,8 @@ const GROUP_NAMES = [
 ];
 
 function bearer(req) {
-  const m = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization || "").trim());
-  return m ? m[1].trim() : null;
+  const m = /^Bearer[ \t]+(\S+)$/i.exec(String(req.headers.authorization || "").trim());
+  return m ? m[1] : null;
 }
 
 http.createServer((req, res) => {

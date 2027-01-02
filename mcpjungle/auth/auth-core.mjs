@@ -10,11 +10,12 @@ const GROUP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const GROUP_URI_RE = /^\/v0\/groups\/([A-Za-z0-9][A-Za-z0-9_-]*)(?:[\/?#]|$)/;
 
 // 解析 "Authorization: Bearer <token>"(scheme 大小寫不拘)→ token;沒帶或格式不符 → null。
+//   只接受 [ \t] 分隔 + 無空白 token(RFC 6750 的 Bearer 是單一 token):無巢狀量詞,不會回溯風暴。
 export function parseAuthorization(header) {
   if (typeof header !== "string") return null;
-  const m = /^Bearer\s+(.+)$/i.exec(header.trim());
+  const m = /^Bearer[ \t]+(\S+)$/i.exec(header.trim());
   if (!m) return null;
-  const token = m[1].trim();
+  const token = m[1];
   return token.length > 0 ? token : null;
 }
 
