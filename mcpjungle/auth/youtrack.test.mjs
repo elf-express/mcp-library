@@ -4,8 +4,8 @@ import { validateWithYouTrack } from "./youtrack.mjs";
 
 const BASE = "https://yt.example.com";
 
-// 假 fetch:依 URL 前綴與權杖回應,模擬官方兩段式 API。
-function fakeYouTrack({ me, groups, calls = [] } = {}) {
+// 假 YouTrack:依 URL 前綴回應;groups 有兩頁以上時照官方 $top/$skip 分頁切片。
+function fakeYouTrack({ me, groups = [], calls = [] } = {}) {
   const fetchFn = async (url, opts) => {
     calls.push({ url, authorization: opts.headers.Authorization });
     if (url.startsWith(`${BASE}/api/users/me`)) {
@@ -16,6 +16,13 @@ function fakeYouTrack({ me, groups, calls = [] } = {}) {
     if (url.startsWith(`${BASE}/api/groups`)) {
       if (typeof groups === "number") return { status: groups };
       if (groups instanceof Error) throw groups;
+      if (Array.isArray(groups)) {
+        const u = new URL(url);
+        // 不帶 $top 時用官方預設 42(逼真):舊版程式沒帶 $top 就會截斷、找不到第 50 個群組的成員
+        const top = Number(u.searchParams.get("$top") ?? 42);
+        const skip = Number(u.searchParams.get("$skip") ?? 0);
+        return { status: 200, json: async () => groups.slice(skip, skip + top) };
+      }
       return { status: 200, json: async () => groups };
     }
     return { status: 404 };
@@ -24,12 +31,12 @@ function fakeYouTrack({ me, groups, calls = [] } = {}) {
 }
 
 const GROUPS = [
-  { name: "AI-Designers", users: [{ login: "stub-ui" }] },
-  { name: "AI-Docs-Upkeep", users: [{ login: "stub-docs" }] },
-  { name: "註冊用戶", users: [{ login: "stub-ui" }, { login: "stub-docs" }] },
+  { name: "stub-planners", users: [{ login: "stub-ui" }] },
+  { name: "stub-docs-team", users: [{ login: "stub-docs" }] },
+  { name: "所有人", users: [{ login: "stub-ui" }, { login: "stub-docs" }] },
 ];
 
-test("兩段式:回 login + 依 users(login) 交集出群組;Authorization 原樣帶給 YouTrack", async () => {
+test("兩段式:回 login + 依 users(login) 交集出群組;Authorization 原樣帶給 YouTrack;分頁參數照官方 $top/$skip", async () => {
   const calls = [];
   const result = await validateWithYouTrack({
     baseUrl: `${BASE}/`,
@@ -38,10 +45,52 @@ test("兩段式:回 login + 依 users(login) 交集出群組;Authorization 原�
   });
   assert.equal(result.status, "ok");
   assert.equal(result.login, "stub-ui");
-  assert.deepEqual([...result.ytGroups].sort(), ["AI-Designers", "註冊用戶"]);
+  assert.deepEqual([...result.ytGroups].sort(), ["stub-planners", "所有人"]);
   assert.equal(calls[0].url, `${BASE}/api/users/me?fields=id,login`);
-  assert.equal(calls[1].url, `${BASE}/api/groups?fields=name,users(login)`);
+  assert.match(calls[1].url, /\/api\/groups\?fields=name,users\(login\)&\$top=\d+&\$skip=0$/);
   assert.equal(calls[0].authorization, "Bearer perm:tok-1");
+});
+
+test("分頁:群組超過一頁($top)也找得到成員 — 第 50 個群組的成員不會被官方預設 42 筆截斷掉", async () => {
+  const manyGroups = [];
+  for (let i = 1; i <= 60; i++) {
+    manyGroups.push({ name: `stub-group-${String(i).padStart(3, "0")}`, users: [] });
+  }
+  manyGroups[49].users = [{ login: "stub-deep" }]; // 第 50 個群組,在預設 42 筆之後
+  const calls = [];
+  const result = await validateWithYouTrack({
+    baseUrl: BASE,
+    token: "perm:tok-deep",
+    fetchFn: fakeYouTrack({ me: { id: "1-1", login: "stub-deep" }, groups: manyGroups, calls }),
+  });
+  assert.equal(result.status, "ok");
+  assert.deepEqual([...result.ytGroups], ["stub-group-050"]);
+  // 舊版沒帶 $top → 伺服器只回官方預設 42 筆 → 第 50 個群組的成員會被漏掉(這個測試就是咬那個回歸)。
+  // 新版帶 $top=100 → 60 筆一頁含完 → 只有一次 /api/groups 呼叫。
+  assert.equal(calls.filter((c) => c.url.includes("/api/groups")).length, 1);
+});
+
+test("分頁:群組多於一頁時逐頁 ($top/$skip) 翻完,直到短頁;每一頁都帶同一把權杖", async () => {
+  // 150 個群組、服務照請求的 $top=100 切頁:第 1 頁 100 筆(滿頁)、第 2 頁 50 筆(短頁=末頁)。
+  // 成員放在第 150 個群組(第二頁):不翻頁就找不到 → 咬住「不帶 $top/$skip 會截斷」的回歸。
+  const manyGroups = [];
+  for (let i = 1; i <= 150; i++) {
+    manyGroups.push({ name: `stub-page-group-${String(i).padStart(3, "0")}`, users: [] });
+  }
+  manyGroups[149].users = [{ login: "stub-multi" }]; // 最後一頁的成員
+  const calls = [];
+  const result = await validateWithYouTrack({
+    baseUrl: BASE,
+    token: "perm:tok-multi",
+    fetchFn: fakeYouTrack({ me: { id: "1-1", login: "stub-multi" }, groups: manyGroups, calls }),
+  });
+  assert.equal(result.status, "ok");
+  assert.deepEqual([...result.ytGroups], ["stub-page-group-150"]);
+  const groupCalls = calls.filter((c) => c.url.includes("/api/groups"));
+  assert.equal(groupCalls.length, 2);
+  assert.match(groupCalls[0].url, /\$skip=0$/);
+  assert.match(groupCalls[1].url, /\$skip=100$/);
+  assert.ok(groupCalls.every((c) => c.authorization === "Bearer perm:tok-multi"));
 });
 
 test("① 回 401/403 → invalid(不視為後端錯誤)", async () => {

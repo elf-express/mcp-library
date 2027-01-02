@@ -5,9 +5,10 @@ import fs from "node:fs";
 
 // 合法群組名同 gen-group-configs.mjs 的 NAME_RE:英數開頭,其後英數、_、-
 const GROUP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-// nginx 的 $request_uri 是「原始未解碼」字串。%-encoding、../、雙斜線都配不上這條正則,
-// 會落到 admin 類(非 admin 一律拒),因此沒有繞過空間。
-const GROUP_URI_RE = /^\/v0\/groups\/([A-Za-z0-9][A-Za-z0-9_-]*)(?:[\/?#]|$)/;
+// 群組入口的「嚴格」形狀:/v0/groups/<名>(/(mcp|sse|message))?,後面只能接 query 或 fragment(或結束)。
+// 只要帶了 . 或 .. 段、重複斜線、百分比編碼、不認得的後綴 → kind:"invalid",對「所有人」一律 403
+// (閘道路由不解析 ./..,靠上游剛好 404 不是本層該依賴的行為;一律拒絕才是對的)。
+const STRICT_GROUP_PATH_RE = /^\/v0\/groups\/([A-Za-z0-9][A-Za-z0-9_-]*)(?:\/(?:mcp|sse|message))?(?:[?#]|$)/;
 
 // 解析 "Authorization: Bearer <token>"(scheme 大小寫不拘)→ token;沒帶或格式不符 → null。
 //   只接受 [ \t] 分隔 + 無空白 token(RFC 6750 的 Bearer 是單一 token):無巢狀量詞,不會回溯風暴。
@@ -19,17 +20,22 @@ export function parseAuthorization(header) {
   return token.length > 0 ? token : null;
 }
 
-// 把原始 URI 分類:/v0/groups/<群組>/... → { kind:"group", group };其餘(/mcp、/api/...、dashboard)→ { kind:"admin" }。
+// 把原始 URI 分類:
+//   /v0/groups/… 看起來要當群組入口 → 嚴格檢查;過了 → { kind:"group", group },不過 → { kind:"invalid" }
+//   其餘(/mcp、/api/…、dashboard、空值…)→ { kind:"admin" }(非 admin 一律拒)
 export function classifyUri(rawUri) {
   const uri = typeof rawUri === "string" ? rawUri : "";
   const path = uri.split(/[?#]/, 1)[0];
-  const m = GROUP_URI_RE.exec(path);
-  if (m) return { kind: "group", group: m[1] };
+  if (path.includes("/v0/groups")) {
+    const m = STRICT_GROUP_PATH_RE.exec(path);
+    if (m) return { kind: "group", group: m[1] };
+    return { kind: "invalid" };
+  }
   return { kind: "admin" };
 }
 
 // 對照表(access-map.json)+ 環境覆寫 → { adminLogins:Set, gatewayGroups:Map<閘道群組, Set<YouTrack群組>> }。
-//   adminLogins:AUTH_ADMIN_LOGINS 有值時「取代」檔案值(逗號分隔,方便 .env 填 Eddie 的 login)。
+//   adminLogins:AUTH_ADMIN_LOGINS 有值時「取代」檔案值(逗號分隔,方便 .env 填管理員的 login)。
 //   檔案不合法直接丟錯(服務啟動即退,fail closed)。
 export function buildAccessMap({ mapJson, adminLoginsEnv }) {
   let map;
@@ -71,7 +77,9 @@ export function loadAccessMapFile(file, adminLoginsEnv) {
 }
 
 // 決策:200=放行、403=已驗證但無權。admin 可進全部(含群組入口);401(無/無效權杖)由 server 層處理。
+// kind:"invalid"(路徑帶 ./..、重複斜線、百分比編碼等)對「所有人」一律 403 — 不存在合法使用。
 export function decideAccess({ login, ytGroups, isAdmin }, target, accessMap) {
+  if (target.kind === "invalid") return 403;
   if (isAdmin) return 200;
   if (target.kind === "group") {
     const allowed = accessMap.gatewayGroups.get(target.group);
