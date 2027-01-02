@@ -47,7 +47,7 @@ test("兩段式:回 login + 依 users(login) 交集出群組;Authorization 原�
   assert.equal(result.login, "stub-ui");
   assert.deepEqual([...result.ytGroups].sort(), ["stub-planners", "所有人"]);
   assert.equal(calls[0].url, `${BASE}/api/users/me?fields=id,login`);
-  assert.match(calls[1].url, /\/api\/groups\?fields=name,users\(login\)&\$top=\d+&\$skip=0$/);
+  assert.equal(calls[1].url, `${BASE}/api/groups?fields=name,users(login)&$top=100&$skip=0`); // 精確整串比對(不用 URL 子字串正則)
   assert.equal(calls[0].authorization, "Bearer perm:tok-1");
 });
 
@@ -88,8 +88,8 @@ test("分頁:群組多於一頁時逐頁 ($top/$skip) 翻完,直到短頁;每一
   assert.deepEqual([...result.ytGroups], ["stub-page-group-150"]);
   const groupCalls = calls.filter((c) => c.url.includes("/api/groups"));
   assert.equal(groupCalls.length, 2);
-  assert.match(groupCalls[0].url, /\$skip=0$/);
-  assert.match(groupCalls[1].url, /\$skip=100$/);
+  assert.equal(groupCalls[0].url, `${BASE}/api/groups?fields=name,users(login)&$top=100&$skip=0`);
+  assert.equal(groupCalls[1].url, `${BASE}/api/groups?fields=name,users(login)&$top=100&$skip=100`);
   assert.ok(groupCalls.every((c) => c.authorization === "Bearer perm:tok-multi"));
 });
 

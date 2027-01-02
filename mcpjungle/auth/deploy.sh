@@ -178,7 +178,7 @@ deploy_auth_service() {
   # 不能只靠 set -e:all 動作裡本函式接在 && 後面,set -e 在函式內會被暫停,
   # 失敗會被後面的 echo 蓋掉、函式照樣回 0 → nginx 照裝照 reload(就是這次要修的洞)。
   if ! docker compose -f "$compose_file" up -d --build mcp-auth; then
-    echo "錯誯:docker compose 失敗(mcp-auth 沒有起來),停止後續動作" >&2
+    echo "錯誤:docker compose 失敗(mcp-auth 沒有起來),停止後續動作" >&2
     return 1
   fi
   echo "mcp-auth 已起。驗證:"

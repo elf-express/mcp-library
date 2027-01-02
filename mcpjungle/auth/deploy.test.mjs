@@ -130,7 +130,7 @@ test("lockdown:DOCKER-USER 用 conntrack --ctorigdstport(DNAT 之後比對發佈
     assert.ok(drop < accept, `port ${p}:DROP 指令印在放行之前(照印出順序執行,放行才會排最上面)`);
   }
   assert.match(out, /--ctstate ESTABLISHED,RELATED -j ACCEPT/); // 官方範例:既有已建立連線的放行(排在 DROP 前)
-  assert.match(out, /docs\.docker\.com\/engine\/network\/firewall-iptables/); // 官方出處
+  assert.ok(out.includes("https://docs.docker.com/engine/network/firewall-iptables/")); // 官方出處(字串包含,不用未錨點 URL 正則)
   assert.match(out, /只印作法/); // 只印不執行
 });
 
@@ -141,7 +141,7 @@ test("跨機前置檢查:upstream 非 loopback 而未設對應 BIND_IP → 擋�
   const gw = runDeploy(["auth-service", "--dry-run"], { ...base, GATEWAY_UPSTREAM: "192.0.2.10:18800" });
   assert.notEqual(gw.status, 0);
   assert.match(gw.stderr, /MCPJUNGLE_BIND_IP/);
-  assert.match(gw.stderr, /192\.0\.2\.10:18800/);
+  assert.ok(gw.stderr.includes("192.0.2.10:18800"), "訊息要列出非 loopback 的 upstream(host:port 不用未錨點正則比對)");
 
   const auth = runDeploy(["auth-service", "--dry-run"], { ...base, AUTH_UPSTREAM: "192.0.2.20:18810" });
   assert.notEqual(auth.status, 0);

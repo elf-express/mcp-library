@@ -63,7 +63,17 @@ export function startAuthServer(options = {}) {
     const pathPart = typeof uri === "string" ? cleanForLog(uri.split(/[?#]/, 1)[0]) : "-";
     const who = login === "-" ? "-" : cleanForLog(login);
     const why = reason === "-" ? "-" : cleanForLog(reason);
-    console.log(`${new Date().toISOString()} ${status} login=${who} uri=${pathPart} cache=${cacheState}${why === "-" ? "" : ` reason=${why}`}`);
+    // 結構化輸出:整行是 JSON.stringify 的結果 — 換行/控制字元都被 JSON 跳脫,
+    // log injection 無從發揮(JSON.stringify 的輸出也是 CodeQL log-injection 認可的 barrier)。
+    console.log(JSON.stringify({
+      ts: new Date().toISOString(),
+      event: "authz",
+      status,
+      login: who,
+      uri: pathPart,
+      cache: cacheState,
+      ...(why === "-" ? {} : { reason: why }),
+    }));
   }
 
   function respond(res, status, { login = null, error = null } = {}) {
