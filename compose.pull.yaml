@@ -1,5 +1,5 @@
 # 主檔的變體:docs-mcp 與 registrar 改拉 ghcr 映像(由 .github/workflows/docker-publish.yml 在 push main 時發布)。
-# gateway 沒有發布映像,仍現場 build。單檔即可用:docker compose -f compose.pull.yaml up -d
+# gateway 與 mcp-auth 都沒有發布映像,仍現場 build。單檔即可用:docker compose -f compose.pull.yaml up -d
 # 以 extends 引用主檔各服務,只在這裡覆寫 build / pull_policy。
 services:
   postgres:
@@ -11,6 +11,11 @@ services:
     extends:
       file: compose.yaml
       service: mcpjungle
+
+  mcp-auth:
+    extends:
+      file: compose.yaml
+      service: mcp-auth
 
   docs-mcp-server:
     extends:

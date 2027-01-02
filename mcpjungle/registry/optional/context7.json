@@ -1,0 +1,7 @@
+{
+  "name": "context7",
+  "transport": "streamable_http",
+  "url": "https://mcp.context7.com/mcp",
+  "description": "Context7 函式庫與框架的最新文件",
+  "session_mode": "stateless"
+}

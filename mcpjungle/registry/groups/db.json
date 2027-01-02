@@ -1,0 +1,5 @@
+{
+  "name": "db",
+  "description": "docs 加三個 postgres。後端用。",
+  "included_servers": ["@books", "deepwiki", "microsoft-learn", "context7", "fetch", "time", "postgres-dbx", "postgres-oxicloud", "postgres-shared"]
+}

@@ -1,0 +1,5 @@
+{
+  "name": "ui",
+  "description": "docs 加 shadcn-ui。前端、UIUX 用。",
+  "included_servers": ["@books", "deepwiki", "microsoft-learn", "context7", "fetch", "time", "shadcn-ui"]
+}

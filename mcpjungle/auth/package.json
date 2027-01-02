@@ -1,0 +1,9 @@
+{
+  "name": "mcp-auth",
+  "private": true,
+  "type": "module",
+  "description": "MCP 閘道分角色存取檢查服務(nginx auth_request 的後端)",
+  "scripts": {
+    "test": "node --test ."
+  }
+}

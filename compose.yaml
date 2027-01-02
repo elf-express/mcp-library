@@ -41,7 +41,10 @@ services:
       MCP_SERVER_INIT_REQ_TIMEOUT_SEC: ${MCP_SERVER_INIT_REQ_TIMEOUT_SEC:-30}
       TZ: ${TZ:-Asia/Taipei}
     ports:
-      - "${MCPJUNGLE_HOST_PORT:-18800}:8080"
+      # 預設只綁 loopback:內網任何人不帶權杖也能直連 gateway 的問題,從發佈層就關掉。
+      # nginx 與 gateway 同機(127.0.0.1 可達)即免另設;nginx 在別台才設 MCPJUNGLE_BIND_IP=對外 IP,
+      # 並照 mcpjungle/auth/deploy.sh lockdown 用 DOCKER-USER 鏈只放行 nginx 主機(Docker 官方 iptables 文件)。
+      - "${MCPJUNGLE_BIND_IP:-127.0.0.1}:${MCPJUNGLE_HOST_PORT:-18800}:8080"
     volumes:
       - ${MCPJUNGLE_DATA_DIR:-/mnt/docker/app/data/mcpjungle}:/host:ro   # filesystem server 讀這裡
     networks: [mcpjungl]
@@ -89,6 +92,37 @@ services:
       TZ: ${TZ:-Asia/Taipei}
     networks: [mcpjungl]
     restart: "no"
+
+  # 分角色存取檢查服務:外層 nginx 用 auth_request 把「Authorization: Bearer <YouTrack 權杖>」
+  # 交給它驗(是誰、屬於哪些 YouTrack 群組),再按 mcpjungle/auth/access-map.json 對照表放行。
+  # 不設 YOUTRACK_BASE_URL 時它一律 503(fail closed,絕不放行),詳見 mcpjungle/auth/README.md。
+  mcp-auth:
+    build:
+      context: ./mcpjungle/auth
+      dockerfile: Dockerfile
+    image: mcp-auth:${IMAGE_TAG:-latest}
+    pull_policy: build
+    environment:
+      YOUTRACK_BASE_URL: ${YOUTRACK_BASE_URL:-}          # 如 https://youtrack.example.com;沒設=全部拒絕
+      AUTH_ADMIN_LOGINS: ${AUTH_ADMIN_LOGINS:-}          # 管理員的 YouTrack login(逗號分隔),總入口/管理API/管理頁
+      AUTH_CACHE_TTL_SECONDS: ${AUTH_CACHE_TTL_SECONDS:-300}
+      AUTH_CACHE_NEG_TTL_SECONDS: ${AUTH_CACHE_NEG_TTL_SECONDS:-60}
+      AUTH_CACHE_MAX: ${AUTH_CACHE_MAX:-}                # 快取筆數上限(正/負分桶各一桶);非數字或 0 → 服務用預設 1000
+      YOUTRACK_TIMEOUT_MS: ${YOUTRACK_TIMEOUT_MS:-}      # 呼叫 YouTrack 的逾時;非數字或 0 → 服務用預設 5000ms
+      TZ: ${TZ:-Asia/Taipei}
+    ports:
+      # 同 gateway:預設只綁 loopback,別讓內網直接對檢查服務無限試權杖
+      - "${MCP_AUTH_BIND_IP:-127.0.0.1}:${MCP_AUTH_HOST_PORT:-18810}:8080"              # 給外層 nginx 呼叫;並存測試用 18811
+    volumes:
+      - ./mcpjungle/auth/access-map.json:/app/access-map.json:ro   # 對照表改 repo 這份即可,不必重 build
+    networks: [mcpjungl]
+    restart: always
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   pgdata:          # docker compose down 不會刪,down -v 才會

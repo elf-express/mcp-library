@@ -1,0 +1,5 @@
+{
+  "name": "ops",
+  "description": "docs 加 postgres、sentry、filesystem。維運用。",
+  "included_servers": ["@books", "deepwiki", "microsoft-learn", "context7", "fetch", "time", "postgres-dbx", "postgres-oxicloud", "postgres-shared", "sentry", "filesystem"]
+}
