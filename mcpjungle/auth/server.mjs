@@ -10,8 +10,8 @@
 //   PORT                    預設 8080
 //   AUTH_CACHE_TTL_SECONDS    驗證結果正快取秒數(預設 300,分鐘級;上限 3600,超過視為 3600)
 //   AUTH_CACHE_NEG_TTL_SECONDS 無效權杖負快取秒數(預設 60;上限 3600)
-//   AUTH_CACHE_MAX           快取筆數上限(預設 1000;正/負結果分桶,上限各 1000)
-//   YOUTRACK_TIMEOUT_MS      呼叫 YouTrack 的逾時(預設 5000)
+//   AUTH_CACHE_MAX           快取筆數上限(預設 1000;正/負結果分桶,上限各一桶;非數字/0/負數 → 用預設)
+//   YOUTRACK_TIMEOUT_MS      呼叫 YouTrack 的逾時(預設 5000;非數字/0/負數 → 用預設)
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,14 @@ import { validateWithYouTrack } from "./youtrack.mjs";
 
 // 快取秒數上限:驗證結論是「短時間」快取,設超大會把身分變更的生效時間拖太長 → 封頂一小時。
 const MAX_CACHE_TTL_SECONDS = 3600;
+const DEFAULT_MAX_ENTRIES = 1000;
+const DEFAULT_TIMEOUT_MS = 5000;
+// AUTH_CACHE_MAX / YOUTRACK_TIMEOUT_MS 設成非數字、0 或負數時退回安全預設:
+// 0 筆快取 = 形同沒快取(每個請求都打 YouTrack);0ms 逾時 = 每次呼叫都逾時 → 都不行。
+const safePositiveInt = (raw, fallback) => {
+  const n = Math.trunc(Number(raw));
+  return Number.isFinite(n) && n >= 1 ? n : fallback;
+};
 const DEFAULT_ACCESS_MAP_FILE = fileURLToPath(new URL("./access-map.json", import.meta.url));
 
 // log 一律過這個:剝離控制字元(含 CRLF),防 log injection;權杖本身從不進 log。
@@ -46,9 +54,9 @@ export function startAuthServer(options = {}) {
   const cache = new TokenCache({
     positiveTtlMs: capTtlSeconds(options.positiveTtlSeconds ?? Number(env.AUTH_CACHE_TTL_SECONDS ?? 300)) * 1000,
     negativeTtlMs: capTtlSeconds(options.negativeTtlSeconds ?? Number(env.AUTH_CACHE_NEG_TTL_SECONDS ?? 60)) * 1000,
-    maxEntries: options.maxEntries ?? Number(env.AUTH_CACHE_MAX ?? 1000),
+    maxEntries: safePositiveInt(options.maxEntries ?? env.AUTH_CACHE_MAX ?? DEFAULT_MAX_ENTRIES, DEFAULT_MAX_ENTRIES),
   });
-  const timeoutMs = options.timeoutMs ?? Number(env.YOUTRACK_TIMEOUT_MS ?? 5000);
+  const timeoutMs = safePositiveInt(options.timeoutMs ?? env.YOUTRACK_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS, DEFAULT_TIMEOUT_MS);
   const fetchFn = options.fetchFn ?? fetch;
 
   function log(status, { login = "-", uri = "-", cacheState = "-", reason = "-" } = {}) {
@@ -126,7 +134,7 @@ export function startAuthServer(options = {}) {
       respond(res, 503, { error: "internal error" });
     });
   });
-  return { server, cache, youtrackBaseUrl, accessMap };
+  return { server, cache, youtrackBaseUrl, accessMap, timeoutMs };
 }
 
 const isMain = Boolean(process.argv[1]) &&

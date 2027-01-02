@@ -107,6 +107,8 @@ services:
       AUTH_ADMIN_LOGINS: ${AUTH_ADMIN_LOGINS:-}          # 管理員的 YouTrack login(逗號分隔),總入口/管理API/管理頁
       AUTH_CACHE_TTL_SECONDS: ${AUTH_CACHE_TTL_SECONDS:-300}
       AUTH_CACHE_NEG_TTL_SECONDS: ${AUTH_CACHE_NEG_TTL_SECONDS:-60}
+      AUTH_CACHE_MAX: ${AUTH_CACHE_MAX:-}                # 快取筆數上限(正/負分桶各一桶);非數字或 0 → 服務用預設 1000
+      YOUTRACK_TIMEOUT_MS: ${YOUTRACK_TIMEOUT_MS:-}      # 呼叫 YouTrack 的逾時;非數字或 0 → 服務用預設 5000ms
       TZ: ${TZ:-Asia/Taipei}
     ports:
       # 同 gateway:預設只綁 loopback,別讓內網直接對檢查服務無限試權杖

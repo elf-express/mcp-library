@@ -111,8 +111,8 @@ YouTrack 權杖向 YouTrack 查身分與群組,服務本身零金鑰、零密碼
 | `MCP_AUTH_HOST_PORT` | compose 發佈的對外 port(nginx 的 auth upstream 指這裡) | 18810 |
 | `MCPJUNGLE_BIND_IP` / `MCP_AUTH_BIND_IP` | 發佈 port 綁的介面;預設 `127.0.0.1` = 只有同機連得到(見下「內網鎖法」) | 127.0.0.1 |
 | `AUTH_CACHE_TTL_SECONDS` / `AUTH_CACHE_NEG_TTL_SECONDS` | 正/負快取秒數(上限 3600) | 300 / 60 |
-| `AUTH_CACHE_MAX` | 快取筆數上限(正/負分桶,上限各 1000) | 1000 |
-| `YOUTRACK_TIMEOUT_MS` | 呼叫 YouTrack 逾時 | 5000 |
+| `AUTH_CACHE_MAX` | 快取筆數上限(正/負分桶,各一桶);非數字、0 或負數 → 用預設 | 1000 |
+| `YOUTRACK_TIMEOUT_MS` | 呼叫 YouTrack 逾時;非數字、0 或負數 → 用預設 | 5000 |
 | `AUTH_ALLOW_INSECURE_UPSTREAM` | =1 允許 http 上游(僅本地測試) | 未設 |
 | `MCP_BACKEND_TOKEN` | 僅 nginx 渲染用:`/mcp` 轉發給 gateway 的後端金鑰;留空=不轉發該標頭 | 空 |
 
@@ -121,30 +121,47 @@ YouTrack 權杖向 YouTrack 查身分與群組,服務本身零金鑰、零密碼
 - **同機部署(預設即成)**:compose 的發佈 port 預設綁 `127.0.0.1`
   (Docker 官方 [ip:port:port 發佈語法](https://docs.docker.com/engine/network/#publish-on-a-specific-ip)),
   本機以外連不到,不必防火牆。
-- **跨機部署**:把 `MCPJUNGLE_BIND_IP` / `MCP_AUTH_BIND_IP` 設成對外 IP,再用
-  [Docker 官方 iptables 文件](https://docs.docker.com/network/iptables/)的 `DOCKER-USER` 鏈:
+- **跨機部署(nginx 與閘道不同機)**:先把 `MCPJUNGLE_BIND_IP` / `MCP_AUTH_BIND_IP` 設成對外 IP
+  (沒設的話 `deploy.sh auth-service`/`all` 的**跨機前置檢查**會擋下:發佈預設只綁 loopback,
+  遠端 nginx 連不到,直接重跑 compose 會把線上閘道中斷);再用 Docker 官方
+  [Docker and iptables — DOCKER-USER](https://docs.docker.com/engine/network/firewall-iptables/) 的做法
   放行 nginx 主機、擋掉其他來源。`./deploy.sh lockdown` 會印出完整指令(只印不執行,
-  要不要套用由管理員決定;依發行版另需持久化)。
+  要不要套用由管理員決定;依發行版另需持久化)。印出的指令照官方文件寫,兩個關鍵:
+  - DOCKER-USER 看到的封包**已經過 DNAT**,比對對外發佈埠必須用 conntrack 的 `--ctorigdstport`
+    (`--dport` 比對到的是轉址後的目標,比對不到發佈埠);
+  - 指令都用 `-I`(插到鏈最上面),所以**先印 DROP、再印放行** — 照印出順序執行,最終規則順序
+    才會是「放行在前、DROP 在後」;DROP 那條另用 `! -s` 排除 nginx 主機,順序亂了也不會誤擋 nginx;
+    官方範例最後還會在最上面插一條 `--ctstate ESTABLISHED,RELATED -j ACCEPT`(既有已建立連線繼續放行)。
 
 ## 部署(可重跑腳本;要不要部署、何時部署由管理員決定)
 
 ```bash
-# gateway 主機(repo 在那台):起 mcp-auth 檢查服務(compose.yaml / compose.pull.yaml 皆可,
-# gateway 與 mcp-auth 都沒有發布映像、一律現場 build)
+# ①(跨機部署必做,同機可略):nginx 與閘道不同機時,發佈 port 必須綁對外 IP(預設只綁 127.0.0.1,
+#    遠端 nginx 連不到);沒設的話 deploy.sh 的跨機前置檢查會擋下,不讓重跑 compose 把閘道中斷。
+#    同機部署則什麼都不用設(127.0.0.1 預設即成)。
+export MCPJUNGLE_BIND_IP=<gateway 主機的對外 IP> MCP_AUTH_BIND_IP=<同上台的對外 IP>
+
+# ② gateway 主機(repo 在那台):起 mcp-auth 檢查服務(compose.yaml / compose.pull.yaml 皆可,
+#    gateway 與 mcp-auth 都沒有發布映像、一律現場 build)
 YOUTRACK_BASE_URL=https://youtrack.example.com AUTH_ADMIN_LOGINS=<管理員的 YouTrack login> \
   ./mcpjungle/auth/deploy.sh auth-service
 
-# nginx 主機:渲染 nginx.conf.template → 安裝(600)→ nginx -t → reload
+# ③ nginx 主機:渲染 nginx.conf.template → 安裝(600)→ nginx -t → reload
 SERVER_NAME=mcp.example.com TLS_CERT=/etc/nginx/certs/mcp.crt TLS_CERT_KEY=/etc/nginx/certs/mcp.key \
   GATEWAY_UPSTREAM=<gateway 主機:port> AUTH_UPSTREAM=<mcp-auth 主機:port> \
   ./mcpjungle/auth/deploy.sh nginx
-# 任何動作加 --dry-run:只印計畫與渲染結果(後端金鑰會遮蔽),不改任何東西
+# 任何動作加 --dry-run(可放任何位置):只印計畫與渲染結果(後端金鑰會遮蔽),不改任何東西;
+# 不認得的參數(如拼錯的 --dryrun)一律報錯結束,不會默默變成真的部署
 ./mcpjungle/auth/deploy.sh nginx --dry-run
 ./mcpjungle/auth/deploy.sh all --dry-run
 ```
 
-- 渲染用 bash 參數展開「逐字」代換:值含 `&`、`|`、反斜線都不會壞(sed 的老問題);值會先驗過
-  (不接受換行、雙引號、反斜線)才寫檔;裝出來的設定檔(含後端金鑰時)權限 600,備份檔同樣處理。
+- 渲染先寫「同目錄暫存檔」,檢查通過才搬進正式位置:必填值缺了、值不安全時,
+  既有設定檔**原封不動**(不會被清成 0 位元組)。值用 bash 參數展開「逐字」代換(sed 的老問題不會有),
+  寫檔前先驗過:不接受換行、雙引號、反斜線、`&`、分號、`$`、空白/Tab(`&` 在 bash 5.2+ 有
+  patsub_replacement 代換風險;`;`/`$` 是 nginx 的指令與變數字元)。裝出來的設定檔(含後端金鑰時)
+  權限 600,備份檔同樣處理。
+- 計畫輸出**不印任何值**:`YOUTRACK_BASE_URL` 只印「已設定」、`MCP_BACKEND_TOKEN` 在 dry-run 渲染中遮蔽。
 - `nginx -t` 失敗一律還原:有備份就還原、沒備份(首次部署)就移除新檔,絕不讓壞檔留在原地。
 - **接手既有站台**:本檔的 zone/upstream 刻意命名 `mcpauth_*`(與舊設定常用的 `mcp`/`mcpconn`/
   `mcpjungle_gateway` 不同名),不會在 `nginx -t` 撞名;但同一個 `server_name` 只能有一個 server
@@ -175,8 +192,10 @@ NOGROUP_TOKEN=<不在任何對照群組的有效權杖> \
   `NOGROUP_TOKEN`(有效、但不在任何對照群組的權杖)定義 — 定案表下 docs 允許全部 `AI-*` 成員,
   所以 docs 的「錯的身分」只能用無對照群組的身分測。對照表若改,同步調 `CHECK_WRONG_PAIRS`。
 - 單元測試:`node --test mcpjungle/auth/*.test.mjs`(CI 的 registry job 也跑;
-  覆蓋 server 全路徑 401/403/503/快取/管理員、快取分桶逐出、YouTrack 分頁、路徑解析防繞過、
-  真實 access-map.json 的結構驗證)。
+  覆蓋 server 全路徑 401/403/503/快取/管理員、快取分桶逐出、YouTrack 分頁與超過上限 fail closed、
+  路徑解析防繞過、真實 access-map.json 的結構驗證、`AUTH_CACHE_MAX`/逾時的安全預設,
+  以及 deploy.sh 煙霧測試:參數解析(拼錯擋下、--dry-run 任意位置)、值檢查、
+  渲染失敗不動正式檔、lockdown 指令格式與順序、跨機前置檢查、輸出不洩值)。
 
 ## 檔案
 

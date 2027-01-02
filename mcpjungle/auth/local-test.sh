@@ -28,6 +28,7 @@ cleanup() {
   local c
   for c in "${STUBS[@]}"; do docker rm -f "$c" >/dev/null 2>&1 || true; done
   docker network rm "$NET" >/dev/null 2>&1 || true
+  docker rmi mcp-auth:localtest >/dev/null 2>&1 || true # 測試映像不留(重建很快,也免得佔空間)
   rm -rf "$TMP"
 }
 trap cleanup EXIT

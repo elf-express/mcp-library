@@ -79,6 +79,35 @@ test("快取秒數上限:設超大也會被壓到 3600 秒", () => {
   server.close(() => {});
 });
 
+test("AUTH_CACHE_MAX / YOUTRACK_TIMEOUT_MS 非數字、0 或負數 → 退回安全預設(1000 / 5000)", () => {
+  const saved = { AUTH_CACHE_MAX: process.env.AUTH_CACHE_MAX, YOUTRACK_TIMEOUT_MS: process.env.YOUTRACK_TIMEOUT_MS };
+  try {
+    for (const bad of ["abc", "", "0", "-5"]) {
+      process.env.AUTH_CACHE_MAX = bad;
+      process.env.YOUTRACK_TIMEOUT_MS = bad;
+      const { server, cache, timeoutMs } = startAuthServer({
+        youtrackBaseUrl: "https://yt.example.com",
+        accessMap: ACCESS_MAP,
+        fetchFn: stubYouTrack(),
+      });
+      assert.equal(cache.maxEntries, 1000, `AUTH_CACHE_MAX=${JSON.stringify(bad)} 不該被當有效值`);
+      assert.equal(timeoutMs, 5000, `YOUTRACK_TIMEOUT_MS=${JSON.stringify(bad)} 不該被當有效值`);
+      server.close(() => {});
+    }
+    // 合法值照常生效(不被預設蓋掉)
+    process.env.AUTH_CACHE_MAX = "2500";
+    process.env.YOUTRACK_TIMEOUT_MS = "1200";
+    const ok = startAuthServer({ youtrackBaseUrl: "https://yt.example.com", accessMap: ACCESS_MAP, fetchFn: stubYouTrack() });
+    assert.equal(ok.cache.maxEntries, 2500);
+    assert.equal(ok.timeoutMs, 1200);
+    ok.server.close(() => {});
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});
+
 test("對照表不合法 → 啟動即丟錯(main 會 exit 1)", () => {
   const bad = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mcp-auth-test-")), "bad-map.json");
   fs.writeFileSync(bad, "{ not json");

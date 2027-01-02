@@ -33,6 +33,7 @@ export async function validateWithYouTrack({ baseUrl, token, fetchFn = fetch, ti
 
   // ② 逐頁掃群組成員名冊(UserGroup.users 含遞移成員),交集出自己的群組
   const ytGroups = new Set();
+  let scannedAll = false; // 有沒有翻到「短頁=最後一頁」;沒有 = 群組超過 MAX_SCAN,名冊不完整
   for (let skip = 0; skip < MAX_SCAN; skip += PAGE_SIZE) {
     const page = await requestJson(
       `${base}/api/groups?fields=name,users(login)&$top=${PAGE_SIZE}&$skip=${skip}`,
@@ -47,7 +48,11 @@ export async function validateWithYouTrack({ baseUrl, token, fetchFn = fetch, ti
         ytGroups.add(group.name);
       }
     }
-    if (page.body.length < PAGE_SIZE) break; // 短頁 = 最後一頁
+    if (page.body.length < PAGE_SIZE) { scannedAll = true; break; } // 短頁 = 最後一頁
+  }
+  if (!scannedAll) {
+    // 超過 MAX_SCAN 筆 → 名冊不完整,放行判斷不可靠 → 視為後端異常、fail closed(與檔頭註解一致)
+    return { status: "error", reason: `群組超過 ${MAX_SCAN} 筆,名冊掃不完(視為後端異常)` };
   }
   return { status: "ok", login, ytGroups };
 }

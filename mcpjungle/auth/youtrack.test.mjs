@@ -93,6 +93,26 @@ test("分頁:群組多於一頁時逐頁 ($top/$skip) 翻完,直到短頁;每一
   assert.ok(groupCalls.every((c) => c.authorization === "Bearer perm:tok-multi"));
 });
 
+test("上限:群組超過 MAX_SCAN(2000)筆 → error(fail closed,不回 ok 加部分名冊)", async () => {
+  // 2100 個群組、服務照 $top=100 切切頁:掃到 MAX_SCAN 停(skip=0..1900 共 20 頁,每頁都滿)、
+  // 沒翻到短頁 = 名冊不完整 → 必須回 error(舊版回 ok+部分結果,與檔頭「當作後端異常」的註解不符)。
+  const huge = [];
+  for (let i = 1; i <= 2100; i++) {
+    huge.push({ name: `stub-huge-${String(i).padStart(4, "0")}`, users: [] });
+  }
+  huge[0].users = [{ login: "stub-member" }]; // 就算第一頁就命中成員,名冊不完整照樣 error
+  const calls = [];
+  const result = await validateWithYouTrack({
+    baseUrl: BASE,
+    token: "perm:tok-huge",
+    fetchFn: fakeYouTrack({ me: { id: "1-1", login: "stub-member" }, groups: huge, calls }),
+  });
+  assert.equal(result.status, "error");
+  assert.match(result.reason, /2000/);
+  // 只掃到 MAX_SCAN 為止(20 頁),不會無限翻下去
+  assert.equal(calls.filter((c) => c.url.includes("/api/groups")).length, 20);
+});
+
 test("① 回 401/403 → invalid(不視為後端錯誤)", async () => {
   for (const code of [401, 403]) {
     const result = await validateWithYouTrack({
