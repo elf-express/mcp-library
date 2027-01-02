@@ -130,7 +130,12 @@ test("lockdown:DOCKER-USER 用 conntrack --ctorigdstport(DNAT 之後比對發佈
     assert.ok(drop < accept, `port ${p}:DROP 指令印在放行之前(照印出順序執行,放行才會排最上面)`);
   }
   assert.match(out, /--ctstate ESTABLISHED,RELATED -j ACCEPT/); // 官方範例:既有已建立連線的放行(排在 DROP 前)
-  assert.ok(out.includes("https://docs.docker.com/engine/network/firewall-iptables/")); // 官方出處(字串包含,不用未錨點 URL 正則)
+  // 官方出處:把該行「明確取出」網址(冒號前綴剥掉、括號說明剥掉),再整串相等比對 —
+  // 不用子字串包含、也不用未錨點正則去比 URL(CodeQL js/incomplete-url-substring-sanitization)。
+  const docLine = lines.find((l) => l.includes("官方依據:"));
+  assert.ok(docLine, "要有一行官方依據");
+  assert.equal(docLine.slice(docLine.indexOf("官方依據:") + "官方依據:".length).split("(")[0],
+    "https://docs.docker.com/engine/network/firewall-iptables/");
   assert.match(out, /只印作法/); // 只印不執行
 });
 
@@ -141,7 +146,11 @@ test("跨機前置檢查:upstream 非 loopback 而未設對應 BIND_IP → 擋�
   const gw = runDeploy(["auth-service", "--dry-run"], { ...base, GATEWAY_UPSTREAM: "192.0.2.10:18800" });
   assert.notEqual(gw.status, 0);
   assert.match(gw.stderr, /MCPJUNGLE_BIND_IP/);
-  assert.ok(gw.stderr.includes("192.0.2.10:18800"), "訊息要列出非 loopback 的 upstream(host:port 不用未錨點正則比對)");
+  // upstream 值:從擋下訊息第一行「明確取出」(前綴剥掉、空白後剥掉),再整串相等比對 —
+  // 不拿位址做子字串包含比對(CodeQL URL 子字串規則的同一類問題)。
+  const gwLine = gw.stderr.split("\n").find((l) => l.startsWith("錯誤:GATEWAY_UPSTREAM="));
+  assert.ok(gwLine, "要有 GATEWAY_UPSTREAM 的跨機擋下訊息");
+  assert.equal(gwLine.slice("錯誤:GATEWAY_UPSTREAM=".length).split(" ")[0], "192.0.2.10:18800");
 
   const auth = runDeploy(["auth-service", "--dry-run"], { ...base, AUTH_UPSTREAM: "192.0.2.20:18810" });
   assert.notEqual(auth.status, 0);

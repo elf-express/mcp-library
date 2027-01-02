@@ -4,16 +4,18 @@ import { validateWithYouTrack } from "./youtrack.mjs";
 
 const BASE = "https://yt.example.com";
 
-// 假 YouTrack:依 URL 前綴回應;groups 有兩頁以上時照官方 $top/$skip 分頁切片。
+// 假 YouTrack:依請求路徑分派(用 new URL 取出 pathname 再整串相等,不用 URL 前綴比對);
+// groups 有兩頁以上時照官方 $top/$skip 分頁切片。
 function fakeYouTrack({ me, groups = [], calls = [] } = {}) {
   const fetchFn = async (url, opts) => {
     calls.push({ url, authorization: opts.headers.Authorization });
-    if (url.startsWith(`${BASE}/api/users/me`)) {
+    const pathname = new URL(url).pathname;
+    if (pathname === "/api/users/me") {
       if (typeof me === "number") return { status: me };
       if (me instanceof Error) throw me;
       return { status: 200, json: async () => me };
     }
-    if (url.startsWith(`${BASE}/api/groups`)) {
+    if (pathname === "/api/groups") {
       if (typeof groups === "number") return { status: groups };
       if (groups instanceof Error) throw groups;
       if (Array.isArray(groups)) {
