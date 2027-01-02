@@ -165,3 +165,30 @@ test("計畫輸出不洩值:YOUTRACK_BASE_URL 只印「已設定」,值不進輸
 test("auth-service:缺 YOUTRACK_BASE_URL 仍擋下(fail closed,重跑不改行為)", () => {
   assert.notEqual(runDeploy(["auth-service", "--dry-run"], {}).status, 0);
 });
+
+test("all 動作:docker compose 失敗(非零退出)→ 立即停止,不裝 nginx、不 reload", () => {
+  // 假 docker:一律 exit 1(模擬 compose up/build 失敗);假 bin 目錄插到 PATH 最前面。
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-auth-fakebin-"));
+  fs.writeFileSync(path.join(binDir, "docker"), "#!/bin/sh\nexit 1\n");
+  fs.chmodSync(path.join(binDir, "docker"), 0o755);
+  // 假 nginx:被叫到就在自己旁邊留記號(被 -t 或 -s reload 叫到都算「繼續跑 nginx 動作」的鐵證)
+  fs.writeFileSync(path.join(binDir, "nginx"), "#!/bin/sh\ntouch \"$0\".called\nexit 0\n");
+  fs.chmodSync(path.join(binDir, "nginx"), 0o755);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-auth-all-test-"));
+  const target = path.join(dir, "mcp-auth.conf"); // 不先種檔:被裝出來 = deploy_nginx 有跑(壞行為的鐵證)
+  try {
+    const r = runDeploy(["all"], {
+      YOUTRACK_BASE_URL: "https://youtrack.example.com",
+      ...VALID_NGINX_ENV,
+      NGINX_CONF_TARGET: target,
+      PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
+    });
+    assert.notEqual(r.status, 0, "compose 失敗 → 整體非零退出");
+    assert.match(r.stderr, /docker compose 失敗/);
+    assert.ok(!fs.existsSync(target), "deploy_nginx 不該跑:正式設定檔不應被裝出來");
+    assert.ok(!fs.existsSync(path.join(binDir, "nginx.called")), "nginx 不該被叫(-t/reload 都沒發生)");
+  } finally {
+    fs.rmSync(binDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

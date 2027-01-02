@@ -6,7 +6,7 @@
 #   ./deploy.sh auth-service   在 gateway 主機(repo 在那台)把 mcp-auth 檢查服務起起來
 #   ./deploy.sh nginx          在 nginx 主機渲染 nginx.conf.template → 安裝 → nginx -t → reload
 #   ./deploy.sh lockdown       印出「鎖內網 port 只給 nginx 主機連」的做法與指令(只印不執行)
-#   ./deploy.sh all            auth-service + nginx 都做
+#   ./deploy.sh all            auth-service + nginx 都做(auth-service 失敗即停,不繼續 nginx)
 #
 # 共用參數:
 #   --dry-run  對「所有」動作生效,可放在任何位置:只印計畫與渲染結果,不改任何東西、不跑 docker、不 reload。
@@ -174,7 +174,13 @@ deploy_auth_service() {
     echo "== dry-run:不執行 docker compose =="
     return 0
   fi
-  docker compose -f "$compose_file" up -d --build mcp-auth
+  # compose 失敗(非零退出)→ 明確 return 1,呼叫端(all)就此停止:不繼續裝 nginx、不 reload。
+  # 不能只靠 set -e:all 動作裡本函式接在 && 後面,set -e 在函式內會被暫停,
+  # 失敗會被後面的 echo 蓋掉、函式照樣回 0 → nginx 照裝照 reload(就是這次要修的洞)。
+  if ! docker compose -f "$compose_file" up -d --build mcp-auth; then
+    echo "錯誯:docker compose 失敗(mcp-auth 沒有起來),停止後續動作" >&2
+    return 1
+  fi
   echo "mcp-auth 已起。驗證:"
   echo "  MCP_AUTH_HOST_PORT=${MCP_AUTH_HOST_PORT:-18810} ADMIN_TOKEN=<管理員權杖> DOCS_TOKEN=… UI_TOKEN=… DB_TOKEN=… OPS_TOKEN=… \\"
   echo "  $SCRIPT_DIR/check.sh https://<對外網址>"
